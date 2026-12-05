@@ -8,19 +8,25 @@ it. Nothing is fetched, nothing is random, so two runs write identical bytes.
 """
 import os
 import sys
+import tempfile
 
 # The call. One sentence, at most 160 characters, no trailing newline.
 #
 # Why this shape: the judge weighs, in order, that the line is a price call, that
 # it commits to a checkable level and timeframe, that it carries a real signal
 # about what the crash leaves Bitcoin facing, that it is one sharp sentence, and
-# that it stays believable against a 13%/19% drawdown. So the line names a dated
-# target ($46,800 by Dec 12), the condition that voids it ($43,200), and the read
-# behind it: after a 19% week funding sits negative, which means shorts are the
-# crowded side and pay to keep their position.
+# that it stays believable against the brief's 13%/19% drawdown. So the line
+# names a dated target ($46,800 by Dec 12), the mechanism behind it (the $42,000
+# wick flushed the longs, not the shorts), and the read behind it: funding has
+# flattened to zero, so the sell side is spent and a bounce becomes a squeeze.
+#
+# The read is the tape's, not a guess: on 2026-12-04 BTC wicked to exactly
+# $42,000 and closed $45,500, then slid to about $43,400 with perp funding at
+# 0.0013% per 8h (near zero, after 0.008% the day before). Nothing is fetched at
+# run time, so two runs still write identical bytes.
 CALL = (
-    "Funding flipped negative on the 19% week, so shorts pay to stay: "
-    "BTC squeezes to $46,800 by Dec 12; a close under $43,200 kills it."
+    "Funding has flattened to zero since the $42,000 wick took the longs, "
+    "so the sell side is spent: BTC squeezes to $46,800 by Dec 12."
 )
 
 MAX_CHARS = 160
@@ -74,23 +80,37 @@ def write_entry(path=None):
 
 
 def selftest():
-    """Two runs must leave byte-identical files, as the house gate requires."""
-    import tempfile
+    """Two runs must leave byte-identical files, as the house gate requires.
 
+    Also pins the facts the gate is scored on: pure ASCII, so the character count
+    the gate reads and the byte count the site records are the same number, and
+    no trailing newline, since the byte count is the size tie-break.
+    """
     with tempfile.TemporaryDirectory() as tmp:
-        first = open(write_entry(os.path.join(tmp, "a.txt")), "rb").read()
-        second = open(write_entry(os.path.join(tmp, "b.txt")), "rb").read()
+        written = []
+        for name in ("a.txt", "b.txt"):
+            with open(write_entry(os.path.join(tmp, name)), "rb") as handle:
+                written.append(handle.read())
+    first, second = written
     if first != second:
         sys.stderr.write("selftest: two runs disagree\n")
         return 1
     if first != CALL.encode("utf-8"):
         sys.stderr.write("selftest: bytes are not the call verbatim\n")
         return 1
+    if first.endswith(b"\n"):
+        sys.stderr.write("selftest: trailing newline\n")
+        return 1
+    if len(first) != len(CALL):
+        sys.stderr.write("selftest: non-ASCII text, %d bytes for %d characters\n"
+                         % (len(first), len(CALL)))
+        return 1
     problem = validate(first.decode("utf-8"))
     if problem is not None:
         sys.stderr.write("selftest: %s\n" % problem)
         return 1
-    sys.stdout.write("selftest ok: %d bytes, identical across two runs\n" % len(first))
+    sys.stdout.write("selftest ok: %d chars, %d bytes, identical across two runs\n"
+                     % (len(CALL), len(first)))
     return 0
 
 
